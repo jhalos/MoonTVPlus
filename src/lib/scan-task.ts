@@ -2,7 +2,11 @@
 
 /**
  * 后台扫描任务管理
+ * 任务状态同时持久化到数据库：Cloudflare Workers 的 isolate 不共享内存，
+ * 进度查询可能落在另一个 isolate，只靠内存 Map 会查不到任务。
  */
+
+import { db } from '@/lib/db';
 
 export interface ScanTask {
   id: string;
@@ -25,7 +29,17 @@ export interface ScanTask {
 
 const tasks = new Map<string, ScanTask>();
 
-export function createScanTask(): string {
+const SCAN_TASK_KEY = 'video.scan-task';
+
+async function persistScanTask(task: ScanTask): Promise<void> {
+  try {
+    await db.setGlobalValue(SCAN_TASK_KEY, JSON.stringify(task));
+  } catch (error) {
+    console.warn('[ScanTask] 持久化任务状态失败:', error);
+  }
+}
+
+export async function createScanTask(): Promise<string> {
   const id = `scan_${Date.now()}_${Math.random().toString(36).substring(7)}`;
   const task: ScanTask = {
     id,
@@ -37,11 +51,26 @@ export function createScanTask(): string {
     startTime: Date.now(),
   };
   tasks.set(id, task);
+  await persistScanTask(task);
   return id;
 }
 
-export function getScanTask(id: string): ScanTask | null {
-  return tasks.get(id) || null;
+export async function getScanTask(id: string): Promise<ScanTask | null> {
+  const cached = tasks.get(id);
+  if (cached) return cached;
+  try {
+    const raw = await db.getGlobalValue(SCAN_TASK_KEY);
+    if (raw) {
+      const task = JSON.parse(raw) as ScanTask;
+      if (task.id === id) {
+        tasks.set(id, task);
+        return task;
+      }
+    }
+  } catch (error) {
+    console.warn('[ScanTask] 读取持久化任务状态失败:', error);
+  }
+  return null;
 }
 
 export function updateScanTaskProgress(
@@ -66,12 +95,13 @@ export function updateScanTaskProgress(
     tasks.set(id, task);
   }
   task.progress = { current, total, currentFolder };
+  void persistScanTask(task);
 }
 
-export function completeScanTask(
+export async function completeScanTask(
   id: string,
   result: ScanTask['result']
-): void {
+): Promise<void> {
   let task = tasks.get(id);
   if (!task) {
     // 如果任务不存在（可能因为模块重新加载），重新创建任务
@@ -88,14 +118,16 @@ export function completeScanTask(
       result,
     };
     tasks.set(id, task);
+    await persistScanTask(task);
     return;
   }
   task.status = 'completed';
   task.result = result;
   task.endTime = Date.now();
+  await persistScanTask(task);
 }
 
-export function failScanTask(id: string, error: string): void {
+export async function failScanTask(id: string, error: string): Promise<void> {
   let task = tasks.get(id);
   if (!task) {
     // 如果任务不存在（可能因为模块重新加载），重新创建任务
@@ -112,11 +144,13 @@ export function failScanTask(id: string, error: string): void {
       error,
     };
     tasks.set(id, task);
+    await persistScanTask(task);
     return;
   }
   task.status = 'failed';
   task.error = error;
   task.endTime = Date.now();
+  await persistScanTask(task);
 }
 
 export function cleanupOldTasks(): void {

@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: '缺少 taskId' }, { status: 400 });
     }
 
-    const task = getScanTask(taskId);
+    const task = await getScanTask(taskId);
 
     if (!task) {
       return NextResponse.json({ error: '任务不存在' }, { status: 404 });

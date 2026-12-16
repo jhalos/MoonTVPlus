@@ -132,7 +132,7 @@ export async function startOpenListRefresh(clearMetaInfo = false): Promise<{ tas
   }
 
   cleanupOldTasks();
-  const taskId = createScanTask();
+  const taskId = await createScanTask();
 
   const rootPaths = getRootPaths(openListConfig);
 
@@ -149,19 +149,23 @@ export async function startOpenListRefresh(clearMetaInfo = false): Promise<{ tas
     throw new Error('没有可用的根目录');
   }
 
-  // 顺序扫描多个根目录（可跨多个 OpenList 源）
-  performMultiRootScan(
-    taskId,
-    roots,
-    tmdbApiKey,
-    tmdbProxy,
-    tmdbReverseProxy,
-    clearMetaInfo,
-    openListConfig.ScanMode || 'hybrid'
-  ).catch((error) => {
-    console.error('[OpenList Refresh] 后台扫描失败:', error);
-    failScanTask(taskId, (error as Error).message);
-  });
+  // 顺序扫描多个根目录（可跨多个 OpenList 源）。
+  // 必须 await 到扫描真正结束再返回：Cloudflare Workers 上未注册
+  // waitUntil 的后台 Promise 会在请求结束时被取消，扫描永远完不成。
+  try {
+    await performMultiRootScan(
+      taskId,
+      roots,
+      tmdbApiKey,
+      tmdbProxy,
+      tmdbReverseProxy,
+      clearMetaInfo,
+      openListConfig.ScanMode || 'hybrid'
+    );
+  } catch (error) {
+    console.error('[OpenList Refresh] 扫描失败:', error);
+    await failScanTask(taskId, (error as Error).message);
+  }
 
   return { taskId };
 }
@@ -485,7 +489,7 @@ async function performMultiRootScan(
     config.OpenListConfig!.ResourceCount = Object.keys(metaInfo.folders).length;
     await db.saveAdminConfig(config);
 
-    completeScanTask(taskId, {
+    await completeScanTask(taskId, {
       total: totalFolders,
       new: newCount,
       existing: existingCount,
@@ -493,7 +497,7 @@ async function performMultiRootScan(
     });
   } catch (error) {
     console.error('[OpenList Refresh] 扫描失败:', error);
-    failScanTask(taskId, (error as Error).message);
+    await failScanTask(taskId, (error as Error).message);
     throw error;
   }
 }
