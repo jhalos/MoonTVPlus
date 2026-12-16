@@ -129,7 +129,8 @@ export async function GET(request: NextRequest) {
 
     // 转换为数组并分页
     let allVideos = Object.entries(metaInfo.folders)
-      .filter(([, info]) => includeFailed || !info.failed)
+      // 未匹配 TMDB 的条目也展示（文件夹名作标题），可直接播放
+      .filter(() => true)
       .map(([key, info]) => {
         // 解析 folderName 的「源名@」前缀，PathMeta 按「真实路径 + 源」匹配
         const resolvedPath = resolveSourcePath(config, info.folderName);
@@ -142,8 +143,8 @@ export async function GET(request: NextRequest) {
           id: key,
           folder: info.folderName,
           tmdbId: info.tmdb_id,
-          title: info.title,
-          poster: getTMDBImageUrl(info.poster_path),
+          title: info.title || info.folderName.split('/').filter(Boolean).pop() || info.folderName,
+          poster: getTMDBImageUrl(info.poster_path) || '/logo.png',
           releaseDate: info.release_date,
           overview: info.overview,
           voteAverage: info.vote_average,

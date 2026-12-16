@@ -4873,12 +4873,12 @@ const OpenListConfigComponent = ({
                 </h3>
                 <div className='mt-1 text-sm text-gray-500 dark:text-gray-400'>
                   <span>
-                    资源数: {config.OpenListConfig.ResourceCount || 0}
+                    资源数: {videos.length || config.OpenListConfig.ResourceCount || 0}
                   </span>
                   <span className='mx-2'>|</span>
                   <span>
                     上次更新:{' '}
-                    {formatDate(config.OpenListConfig.LastRefreshTime)}
+                    {formatDate(config.OpenListConfig.LastRefreshTime || Math.max(0, ...videos.map((v:any)=>v.lastUpdated||0)) || undefined)}
                   </span>
                 </div>
               </div>
